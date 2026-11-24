@@ -88,7 +88,11 @@ test("when every member is rate-limited beyond the cap, surfaces 429 with Retry-
   assert.equal(status, 429);
   assert.equal(retryAfter, "120", "the final 429 echoes the upstream Retry-After so the agent backs off");
   assert.deepEqual(calls, ["m-a", "m-b", "m-c"], "no bounded wait when the wait exceeds the cap");
-  assert.match(body, /all members failed/);
+  // The exhaustion message (f68bb60): says the WHOLE chain was unavailable, why per member, and that
+  // resending will not help — not the old bare "all members failed; best upstream 429".
+  assert.match(body, /All 3 models in the composite chain were unavailable/);
+  for (const m of ["m-a", "m-b", "m-c"]) assert.match(body, new RegExp(`${m}: rate limited`), `${m}'s own reason is named`);
+  assert.match(body, /resending will not help/);
 });
 
 test("waits a within-cap Retry-After then retries the recovered member", async () => {
