@@ -26,7 +26,12 @@ const fs = require("fs");
 const path = require("path");
 
 // Repo root is the parent of openai-proxy/. The single source of truth for all non-secret config.
-const CONFIG_FILE = path.join(__dirname, "..", "config.jsonc");
+// LLMD_CONFIG_FILE points every reader (proxy, config.mjs, Settings) at a different file. It exists for
+// hermetic tests, like PROXY_USAGE_FILE / PROXY_MANIFEST_FILE: the eval harness imports the real proxy,
+// and without this it inherits the developer's own config.jsonc (default provider, classifier chains,
+// tools.dropGroups, the provider registry). Then its baseline measures one machine's settings instead
+// of the code, and its classifier calls route past the fake upstream to the real providers.
+const CONFIG_FILE = process.env.LLMD_CONFIG_FILE || path.join(__dirname, "..", "config.jsonc");
 
 const WS = new Set([" ", "\t", "\n", "\r"]);
 const isWs = (c) => WS.has(c);

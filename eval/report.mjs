@@ -44,7 +44,9 @@ if (has("--live")) {
 // on an ephemeral port, and that setting is part of the config hash. Computing the hash afterwards
 // recorded a different value on every run — a version field that changes randomly is worse than an
 // absent one, because it looks meaningful and defeats the "did the config move?" comparison it exists
-// for. This is the repository's real configuration, which is what the reader wants to know.
+// for. It is the configuration the proxy under evaluation actually runs: eval/isolate.mjs (imported via
+// ./harness.mjs, before config.mjs) swaps the developer's config.jsonc for an empty one and pins the
+// settings the baseline was recorded under, so the hash is the same on every machine.
 const meta = {
   formatVersion: 1,
   corpusCases: CASES.length,

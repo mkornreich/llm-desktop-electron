@@ -13,10 +13,9 @@
 // reply. The payload is the observation: it is the complete statement of what the proxy decided to
 // do, and it is deterministic, so a later phase's change shows up as a diff rather than as an
 // impression.
+// FIRST: isolate the environment before anything can load openai-proxy/config.mjs (see isolate.mjs).
+import { RECORDED_UNDER } from "./isolate.mjs";
 import http from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { CASES } from "./corpus.mjs";
 import { isLongContext, LONG_CONTEXT_THRESHOLD } from "../openai-proxy/model-registry.mjs";
 import { exposureFingerprint } from "../openai-proxy/tool-policy.mjs";
@@ -91,19 +90,18 @@ function observe(surface, payload) {
   };
 }
 
+export { RECORDED_UNDER };
+
 export async function run({ cases = CASES, live = false } = {}) {
   if (live) throw new Error("live runs are not implemented in this phase; see report.mjs --live");
 
-  process.env.PROXY_NO_LISTEN = "1";
-  process.env.OPENAI_API_KEY = "eval-not-a-real-key";
-  process.env.OPENAI_API = process.env.OPENAI_API || "responses";
-  // Isolated side-effect stores: an evaluation must not write into the real ledger, provenance or
-  // ownership records, and must not read them either — a baseline that depends on local state is
-  // not a baseline.
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eval-"));
-  process.env.PROXY_USAGE_FILE = `${scratch}/usage.json`;
-  process.env.PROXY_PROVENANCE_DIR = `${scratch}/provenance`;
-  process.env.PROXY_MANIFEST_FILE = `${scratch}/manifest.json`;
+  // The environment (pinned settings, scratch stores, an empty config.jsonc) was isolated when this module
+  // was imported — see isolate.mjs. Refuse to run if the proxy's config module was loaded before that and
+  // still points at the developer's real config.jsonc: a silent leak is how the baseline drifted before.
+  const { CONFIG_FILE } = await import("../openai-proxy/config.mjs");
+  if (CONFIG_FILE !== process.env.LLMD_CONFIG_FILE)
+    throw new Error(`eval: the proxy reads ${CONFIG_FILE}, not the isolated ${process.env.LLMD_CONFIG_FILE}. ` +
+      `openai-proxy/config.mjs was imported before eval/isolate.mjs. Import ./harness.mjs first.`);
 
   let seen = null;
   const upstream = http.createServer((req, res) => {
