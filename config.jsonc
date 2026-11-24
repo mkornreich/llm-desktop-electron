@@ -250,7 +250,28 @@
     "kaggle": {"label":"Kaggle","endpoint":"https://mp.kaggle.net/models/openapi","api":"chat","keyNames":["kaggleProxyToken"],"isOpenAI":false,"responses":false,
       "contextWindow":128000,
       "model":"anthropic/claude-sonnet-5@default","claudeCodeModel":"claude-opus-4-8[1m]",
-      "suggestions":["anthropic/claude-sonnet-5@default","google/gemini-3.6-flash","google/gemini-3-flash-preview","google/gemini-3.5-flash-lite","google/gemini-3.1-flash-lite-preview","openai/gpt-5.4-nano-2026-03-17","openai/gpt-oss-120b"]}
+      "suggestions":["anthropic/claude-sonnet-5@default","google/gemini-3.6-flash","google/gemini-3-flash-preview","google/gemini-3.5-flash-lite","google/gemini-3.1-flash-lite-preview","openai/gpt-5.4-nano-2026-03-17","openai/gpt-oss-120b"]},
+
+    // Kilo Code Gateway — an OpenRouter-style, OpenAI-compatible gateway (465-model catalog at
+    // GET {endpoint}/models). Its FREE models need NO account, key, or card: "keyless":true routes a kilo:<model>
+    // pick with NO Authorization header at all (the gateway 401s INVALID_TOKEN on any bearer it doesn't
+    // recognise, so a placeholder — or another provider's generic apiKey — must never be sent; hence keyNames
+    // is ONLY kiloApiKey, an OPTIONAL .openai-key entry that, when present, is sent and unlocks the paid models).
+    // Paid models 401 PAID_MODEL_AUTH_REQUIRED without one, so `suggestions` is the anonymous-usable FREE set
+    // (the catalog's isFree=true models), each live-verified Nov 24 2026: streaming + tools +
+    // max_tokens 64000 + a tool-result round trip. kilo-auto/free is Kilo's router across its active free models
+    // (then: ernie-5.5-flash, nemotron-3-ultra, nemotron-3.5-super-vl, beam-free; the response header
+    // x-kilo-resolved-model names the pick) — also verified with 220 tools (~16k prompt tokens, 39s first turn).
+    // Free models sit on SHARED upstream pools, so any may 429 "temporarily rate-limited upstream". Left OUT for
+    // that reason: inclusionai/ling-3.2-flash:free (rpm_limit_exceeded on 3 of 4 calls) and particle-ai/particle-1:free
+    // (fleet_capacity_exhausted on every call) — add them back once they serve. Kilo warns free-model prompts
+    // may be logged / used for training.
+    // /responses exists but is unverified for tools, so chat only. contextWindow = kilo-auto/free's advertised
+    // 256k (its current members are ~1M; the smallest suggestion, openrouter/free, is 200k).
+    "kilo": {"label":"Kilo","endpoint":"https://api.kilo.ai/api/gateway","api":"chat","keyNames":["kiloApiKey"],"keyless":true,"isOpenAI":false,"responses":false,
+      "contextWindow":256000,"contextWindows":{"openrouter/free":200000},
+      "model":"kilo-auto/free","claudeCodeModel":"claude-opus-4-8[1m]",
+      "suggestions":["kilo-auto/free","nvidia/nemotron-3-ultra-550b-a55b:free","stealth/glyph-cluster","baidu/ernie-5.5-flash-preview:free","reflection/beam-free","nvidia/nemotron-3.5-super-vl:free","nvidia/nemotron-3.5-lightning:free","recursive/flint-v1.0:free","nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free","openrouter/free","liquid/lfm-3-1.7b:free"]}
 
   },
 
@@ -435,7 +456,7 @@
   // is the ordered <provider>:<model> id list injected into the dropdown's 1-9 slots.
   "picker": {
     "models": "",
-    "dropdownModels": ["gemini:gemini-3-flash-preview","openrouter2:z-ai/glm-5.3-flash","agnes:agnes-3.0-flash","nvidia:nvidia/nemotron-3-super-120b-a12b","ollama-cloud:gpt-oss:120b","llm7:gpt-oss:20b","freetoken:qwen3-1.7b","cloudflare:@cf/qwen/qwen3.8-27b","cohere:command-a-03-2025","openrouter:apodex/apodex-1.1-mini:free","openrouter:openrouter/free","openrouter:dots-studio/dots-3-note-preview:free","openrouter:poolside/laguna-s-2.1:free","openrouter:nvidia/nemotron-3-ultra-550b-a55b:free","inceptionlabs:mercury-2.5","kaggle:anthropic/claude-sonnet-5@default","kaggle:google/gemini-3.6-flash","kaggle:google/gemini-3-flash-preview","kaggle:google/gemini-3.5-flash-lite","kaggle:google/gemini-3.1-flash-lite-preview","kaggle:openai/gpt-5.4-nano-2026-03-17","kaggle:openai/gpt-oss-120b"],
+    "dropdownModels": ["gemini:gemini-3-flash-preview","openrouter2:z-ai/glm-5.3-flash","agnes:agnes-3.0-flash","nvidia:nvidia/nemotron-3-super-120b-a12b","ollama-cloud:gpt-oss:120b","llm7:gpt-oss:20b","freetoken:qwen3-1.7b","cloudflare:@cf/qwen/qwen3.8-27b","cohere:command-a-03-2025","openrouter:apodex/apodex-1.1-mini:free","openrouter:openrouter/free","openrouter:dots-studio/dots-3-note-preview:free","openrouter:poolside/laguna-s-2.1:free","openrouter:nvidia/nemotron-3-ultra-550b-a55b:free","inceptionlabs:mercury-2.5","kaggle:anthropic/claude-sonnet-5@default","kaggle:google/gemini-3.6-flash","kaggle:google/gemini-3-flash-preview","kaggle:google/gemini-3.5-flash-lite","kaggle:google/gemini-3.1-flash-lite-preview","kaggle:openai/gpt-5.4-nano-2026-03-17","kaggle:openai/gpt-oss-120b","kilo:kilo-auto/free"],
     "gatewayModelDiscovery": true
   },
 

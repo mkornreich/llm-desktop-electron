@@ -199,7 +199,11 @@ test("buildProviders builds the registry entirely from config.jsonc providers (d
     acme: { endpoint: "https://api.acme.ai/v1", api: "chat", keyNames: ["acmeApiKey", "apiKey"], responses: false, label: "Acme" },
     fast: { endpoint: "https://api.fast.io/v1", api: "responses", keyNames: ["fastKey"], responses: true },
     box:  { endpoint: "http://127.0.0.1:9000/v1", api: "chat", keyNames: [], loopback: true },
+    anon: { endpoint: "https://gw.anon.ai/api/gateway", api: "chat", keyNames: ["anonKey"], keyless: true },
   } });
+  assert.equal(P.anon.keyless, true, "keyless (a REMOTE provider usable with no key) is carried into the registry");
+  assert.equal(P.anon.loopback, false, "keyless is not loopback: no placeholder bearer, no loopback host match");
+  assert.equal(P.acme.keyless, false, "keyless defaults to false");
   assert.equal(P.acme.label, "Acme");
   assert.equal(P.acme.baseURL, "https://api.acme.ai/v1");
   assert.deepEqual(P.acme.keyNames, ["acmeApiKey", "apiKey"]);
@@ -211,12 +215,46 @@ test("buildProviders builds the registry entirely from config.jsonc providers (d
   assert.ok(P.box.match.test("http://127.0.0.1:9000/v1"), "loopback provider matches any loopback host");
 });
 
-test("activeProviders returns the registry entries whose named key is present", () => {
+test("activeProviders returns the registry entries whose named key is present, plus the keyless ones", () => {
+  // A `keyless` remote provider (kilo) serves with no key, so it is ALWAYS active. Derived so a new one never breaks this.
+  const keyless = Object.values(PROVIDERS).filter((p) => p.keyless).map((p) => p.id).sort();
+  assert.ok(keyless.includes("kilo"), "kilo is keyless");
   assert.deepEqual(activeProviders({ googleApiKey: "a", cohereApiKey: "b" }).map((p) => p.id).sort(),
-    ["cohere", "gemini"]);
+    [...new Set(["cohere", "gemini", ...keyless])].sort());
   assert.deepEqual(activeProviders({ apiKey: "a" }).map((p) => p.id).sort(),   // derived so a new provider never breaks it
-    Object.values(PROVIDERS).filter((p) => p.keyNames.includes("apiKey")).map((p) => p.id).sort());   // generic apiKey satisfies every provider's fallback
-  assert.deepEqual(activeProviders({}).map((p) => p.id), []);
+    Object.values(PROVIDERS).filter((p) => p.keyless || p.keyNames.includes("apiKey")).map((p) => p.id).sort());   // generic apiKey satisfies every provider's fallback
+  assert.deepEqual(activeProviders({}).map((p) => p.id).sort(), keyless, "with no keys at all, only the keyless providers");
+});
+
+test("kilo (Kilo Code Gateway) is a keyless provider that never borrows another provider's key", () => {
+  const k = PROVIDERS.kilo;
+  assert.ok(k, "providers.kilo is defined in config.jsonc");
+  assert.equal(k.baseURL, "https://api.kilo.ai/api/gateway");
+  assert.equal(k.api, "chat");
+  assert.equal(k.keyless, true);
+  // ONLY kiloApiKey: the gateway 401s INVALID_TOKEN on a bearer it doesn't know, so the generic apiKey
+  // (an OpenAI key, typically) must never be sent to it.
+  assert.deepEqual(k.keyNames, ["kiloApiKey"]);
+  assert.equal(providerForBase("https://api.kilo.ai/api/gateway")?.id, "kilo");
+  assert.ok(k.suggestions.includes("kilo-auto/free"), "kilo-auto/free is in the allowlist");
+  assert.equal(loadConfig().providers.kilo.model, "kilo-auto/free");
+  // The Code-tab dropdown offers it, and every kilo: dropdown entry is an allowlisted (free, verified) model.
+  const dd = loadConfig().picker.dropdownModels;
+  assert.ok(dd.includes("kilo:kilo-auto/free"), "picker.dropdownModels lists kilo:kilo-auto/free");
+  for (const id of dd.filter((m) => m.startsWith("kilo:")))
+    assert.ok(k.suggestions.includes(id.slice("kilo:".length)), `${id} is in providers.kilo.suggestions`);
+});
+
+test("a keyless provider needs no .openai-key entry: no key error as default, no key warning as a member", () => {
+  // As the DEFAULT provider: a remote base with no key is normally fatal; a keyless one is not.
+  const asDefault = validate({ resolved: resolve({ config: {}, env: { OPENAI_BASE_URL: "https://api.kilo.ai/api/gateway", OPENAI_MODEL: "kilo-auto/free" }, project: {}, home: {}, keyfile: {} }) });
+  assert.doesNotMatch(asDefault.errors.join(), /API key/, "keyless default provider must not require a key");
+  // As a chain member with an EMPTY key file: no "needs a kilo key" warning (contrast: groq is warned).
+  const asMember = validate({ resolved: resolve({ config: {}, env: {
+    OPENAI_API_KEY: "k", OPENAI_COMPOSITE_MODELS: "kilo:kilo-auto/free,groq:openai/gpt-oss-120b",
+  }, project: {}, home: {}, keyfile: {} }), keyfile: {} });
+  assert.ok(!asMember.warnings.some((w) => /kilo/.test(w)), `no kilo warning, got: ${asMember.warnings.filter((w) => /kilo/.test(w))}`);
+  assert.ok(asMember.warnings.some((w) => /composite member 'groq:openai\/gpt-oss-120b' needs a groq key/.test(w)), "a keyed provider without its key is still warned");
 });
 
 test("a named key resolves the default provider's OPENAI_API_KEY (googleApiKey for gemini)", () => {

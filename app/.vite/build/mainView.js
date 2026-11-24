@@ -220,7 +220,7 @@ try {
                 // first ~9 selectable as keys 1-9. Empty -> the short default. On-device local thinking
                 // models auto-append after it. Each id routes via resolvePickedProvider; minimum_tier:free +
                 // no disabled_reason keeps them selectable; the shape mirrors a real entry.
-                var PROV_LABEL = { cohere: "Cohere", gemini: "Gemini", mistral: "Mistral", groq: "Groq", ollama: "Ollama Cloud", local: "Local", openrouter: "OpenRouter", openai: "OpenAI", kaggle: "Kaggle" };
+                var PROV_LABEL = { cohere: "Cohere", gemini: "Gemini", mistral: "Mistral", groq: "Groq", ollama: "Ollama Cloud", local: "Local", openrouter: "OpenRouter", openai: "OpenAI", kaggle: "Kaggle", kilo: "Kilo" };
                 function nameFor(id) { var i = String(id).indexOf(":"); if (i <= 0) return id; return (PROV_LABEL[id.slice(0, i)] || id.slice(0, i)) + ": " + id.slice(i + 1); }
                 function shortFor(id) { var i = String(id).indexOf(":"); return i <= 0 ? id : id.slice(i + 1); }
                 var CFGD = [];

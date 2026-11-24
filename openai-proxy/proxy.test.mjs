@@ -33,7 +33,7 @@ const { makeMathFixer, fixMath, selectTools, isEssentialTool, buildFormatHint, f
         COMPACTION_EFFECT, cacheKeyFor, inTokensField, cacheWarning, recordUsage, usageSummary,
         recordToolUse, toolUsageSummary, dropDisabledMcpTools, DISABLED_TOOL_PREFIXES,
         rememberSignature, recallSignature, sigFromToolCall, providerALS, toAnthropic, fromResponses, classifierVerdictOf, classifierActionAutoAllowed,
-        approxTokens, kilo,
+        approxTokens, kilo, bearer,
         fitPayloadToWindow, contextWindowFor, payloadInputTokens, contentChars, PROACTIVE_OUTPUT_RESERVE,
         anthropicPassthroughPayload, anthropicUpstreamHeaders,
         stepUpClsReasoning, clsReasoningByModel, CLS_REASONING_LADDER, CLS_REASONING_OMIT } =
@@ -970,6 +970,31 @@ test("resolvePickedProvider routes a keyless ollama:<model> pick to the on-devic
   assert.match(l.provider.baseURL, /\/v1$/);   // an Ollama /v1 base (LLMD_LOCAL_BASE, or the loopback default)
   // Split on the FIRST colon, so a model id keeps any colons of its own (an :tag / hf.co path).
   assert.equal(resolvePickedProvider("ollama:hf.co/org/model:Q4").model, "hf.co/org/model:Q4");
+});
+
+test("bearer(): an Authorization header for a key, and NO header at all for an empty one", () => {
+  assert.deepEqual(bearer("sk-x"), { Authorization: "Bearer sk-x" });
+  // A keyless gateway (Kilo) 401s INVALID_TOKEN on any bearer it doesn't recognise, so with no key the
+  // header must be absent — not "Bearer " and not a placeholder.
+  assert.deepEqual(bearer(""), {});
+  assert.deepEqual(bearer(undefined), {});
+});
+
+test("resolvePickedProvider routes a kilo:<model> pick with NO key (keyless remote provider)", async () => {
+  const { providerKeys } = await import("./config.mjs");
+  const key = providerKeys().kiloApiKey || "";   // optional; absent in a stock .openai-key
+  const k = resolvePickedProvider("kilo:kilo-auto/free");
+  assert.ok(k, "kilo: must resolve without a .openai-key entry");
+  assert.equal(k.provider.id, "kilo");
+  assert.equal(k.provider.baseURL, "https://api.kilo.ai/api/gateway");
+  assert.equal(k.provider.api, "chat");
+  assert.equal(k.provider.isOpenAI, false);
+  assert.equal(k.model, "kilo-auto/free");    // split on the FIRST colon: the model keeps its own "/"
+  assert.equal(k.provider.auth, key, "the optional kiloApiKey when present, else empty (never a placeholder)");
+  assert.equal(resolvePickedProvider("kilo:nvidia/nemotron-3-ultra-550b-a55b:free").model, "nvidia/nemotron-3-ultra-550b-a55b:free");
+  // And it is a usable composite member (not skipped as "no key").
+  const c = resolveComposite("composite", { membersStr: "kilo:kilo-auto/free" });
+  assert.ok(c && c.length === 1 && c[0].provider.id === "kilo" && c[0].model === "kilo-auto/free");
 });
 
 test("classifier/compaction routing: an Ollama model:tag stays on the default, a provider prefix routes", () => {

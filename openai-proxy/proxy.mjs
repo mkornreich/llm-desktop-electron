@@ -151,8 +151,9 @@ const IS_LOCAL_ENDPOINT = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[?::1
 // (Gemini 400s on them: `Unknown name "prompt_cache_key"`). Gate OpenAI-only extensions on this.
 const IS_OPENAI_ENDPOINT = /^https?:\/\/api\.openai\.com(:|\/|$)/i.test(OPENAI_BASE);
 // The bearer token actually put on the wire: the real key wherever it exists, and a harmless
-// placeholder for a keyless local server (which ignores Authorization entirely). Never empty,
-// so a local endpoint that DOES want a token still gets a well-formed header.
+// placeholder for a keyless local server (which ignores Authorization entirely), so a local endpoint
+// that DOES want a token still gets a well-formed header. Empty only for a `keyless` REMOTE default
+// provider with no key (Kilo) — bearer() below then sends no Authorization header at all.
 const OPENAI_AUTH = OPENAI_API_KEY || (IS_LOCAL_ENDPOINT ? "local" : "");
 // Optional extra headers for the upstream, parsed from OPENAI_EXTRA_HEADERS as comma-separated
 // `Key:Value` pairs. Used for OpenRouter's attribution headers (HTTP-Referer / X-Title); empty for
@@ -162,7 +163,12 @@ const EXTRA_HEADERS = Object.fromEntries(
     .map((p) => p.trim()).filter(Boolean)
     .map((p) => { const i = p.indexOf(":"); return i > 0 ? [p.slice(0, i).trim(), p.slice(i + 1).trim()] : null; })
     .filter(Boolean));
-const upstreamHeaders = () => { const p = curProvider(); return { "Content-Type": "application/json", Authorization: `Bearer ${p.auth}`, ...p.extraHeaders }; };
+// The Authorization header for a provider's auth value — and NO header at all when it is empty. Only a
+// `keyless` remote provider (Kilo) reaches the wire with an empty auth (every other remote provider is
+// skipped or fails startup without a key), and such a gateway 401s INVALID_TOKEN on a bearer it doesn't
+// recognise, so a placeholder must never be sent; omitting the header is its documented anonymous mode.
+export const bearer = (auth) => (auth ? { Authorization: `Bearer ${auth}` } : {});
+const upstreamHeaders = () => { const p = curProvider(); return { "Content-Type": "application/json", ...bearer(p.auth), ...p.extraHeaders }; };
 
 // ---------- provider routing ----------
 // The proxy can target more than the one configured upstream: a picked model id "<provider>:<model>"
@@ -177,7 +183,7 @@ const DEFAULT_PROVIDER = {
 const PROVIDER_KEYS = providerKeys();   // { googleApiKey, cohereApiKey, … } from .openai-key
 const providerAuth = (reg) => reg.keyNames.map((n) => PROVIDER_KEYS[n]).find(Boolean) || "";
 // Resolve a picked "<provider>:<model>" id to { provider, model }, or null when the prefix is not a
-// known provider that has a key — the caller then uses the default provider and the id unchanged.
+// known provider that has a key (or is keyless) — the caller then uses the default provider and the id unchanged.
 function resolvePickedProvider(reqModel) {
   const s = String(reqModel || ""); const i = s.indexOf(":");
   if (i <= 0) return null;
@@ -189,8 +195,10 @@ function resolvePickedProvider(reqModel) {
   if (reg.loopback) {
     return { provider: { id: reg.id, baseURL: reg.baseURL, auth: reg.id, api: reg.api, isOpenAI: reg.isOpenAI, extraHeaders: {}, protocol: reg.protocol, anthropicEndpoint: reg.anthropicEndpoint, reasoning: reg.reasoning }, model: s.slice(i + 1) };
   }
+  // A `keyless` remote provider (Kilo's free models) resolves with no key: auth stays "" and bearer()
+  // then sends no Authorization header. A key it names (kiloApiKey) is still used when present.
   const auth = providerAuth(reg);
-  if (!auth) return null;
+  if (!auth && !reg.keyless) return null;
   return { provider: { id: reg.id, baseURL: reg.baseURL, auth, api: reg.api, isOpenAI: reg.isOpenAI, extraHeaders: {}, protocol: reg.protocol, anthropicEndpoint: reg.anthropicEndpoint, reasoning: reg.reasoning }, model: s.slice(i + 1) };
 }
 
@@ -245,9 +253,9 @@ let _catalogCache = { at: 0, list: null };
 const CATALOG_TTL_MS = 60_000;
 async function fetchProviderCatalog(reg) {
   const auth = providerAuth(reg);
-  if (!auth) return [];
+  if (!auth && !reg.keyless) return [];
   try {
-    const r = await fetch(`${reg.baseURL}/models`, { headers: { Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(6000) });
+    const r = await fetch(`${reg.baseURL}/models`, { headers: bearer(auth), signal: AbortSignal.timeout(6000) });
     if (!r.ok) { log(`  /v1/models: ${reg.id} catalog HTTP ${r.status}`); return []; }
     const data = (await r.json())?.data || [];
     // A provider may pin a curated allowlist (config.jsonc providers.<id>.suggestions). When set, it is
@@ -263,7 +271,7 @@ async function fetchProviderCatalog(reg) {
 }
 async function aggregateCatalog() {
   if (_catalogCache.list && Date.now() - _catalogCache.at < CATALOG_TTL_MS) return _catalogCache.list;
-  const active = Object.values(PROVIDERS).filter((p) => providerAuth(p));
+  const active = Object.values(PROVIDERS).filter((p) => p.keyless || providerAuth(p));
   const lists = await Promise.all(active.map(fetchProviderCatalog));
   const all = lists.flat();
   const list = all.length ? all : PICKER_MODELS;   // fall back to the static list if all fetches failed
@@ -792,10 +800,10 @@ const NUDGE = "You ended your turn without calling any tool, but the user's requ
 const DEFAULT_TEMP = CFG.DEFAULT_TEMP;
 const PORT = CFG.PORT;
 
-// A remote endpoint (openai or openrouter) needs a key; a loopback one (local) does not. Only
-// enforce this when the proxy will actually SERVE — PROXY_NO_LISTEN=1 is the unit-test import mode
-// (proxy.test.mjs), which never serves and must not exit the test runner over a missing key.
-if (!OPENAI_API_KEY && !IS_LOCAL_ENDPOINT && !process.env.PROXY_NO_LISTEN) {
+// A remote endpoint (openai or openrouter) needs a key; a loopback one (local) or a `keyless` remote
+// provider (Kilo) does not. Only enforce this when the proxy will actually SERVE — PROXY_NO_LISTEN=1 is the
+// unit-test import mode (proxy.test.mjs), which never serves and must not exit the test runner over a missing key.
+if (!OPENAI_API_KEY && !IS_LOCAL_ENDPOINT && !providerForBase(OPENAI_BASE)?.keyless && !process.env.PROXY_NO_LISTEN) {
   console.error("[proxy] FATAL: no API key for a remote endpoint (put `apiKey=sk-...` in .openai-key, or set OPENAI_API_KEY)");
   process.exit(1);
 }
@@ -996,7 +1004,8 @@ const extractPdf = makePdfExtractor({ log });
 if (DISABLED_TOOL_PREFIXES.length) log(`not forwarding tool group(s): ${DISABLED_TOOL_PREFIXES.join(", ")}`);
 log(`web search: ${WEB_SEARCH_ENABLED ? "ON" : "off"}${WEB_SEARCH_PROXY ? " via proxy " + WEB_SEARCH_PROXY : " (direct)"}`);
 {
-  const routable = Object.values(PROVIDERS).filter((p) => providerAuth(p)).map((p) => p.id);
+  const routable = Object.values(PROVIDERS).filter((p) => p.keyless || providerAuth(p))
+    .map((p) => (p.keyless && !providerAuth(p) ? `${p.id} (keyless)` : p.id));
   log(`providers: default=${DEFAULT_PROVIDER.id}; routable=[${routable.join(", ") || "none"}] — a picked "<provider>:<model>" runs on that provider's key`);
 }
 
@@ -1315,7 +1324,7 @@ async function summariseDropped(pieces) {
     try {
       const r = await fetch(`${m.provider.baseURL}/responses`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${m.provider.auth}`, ...(m.provider.extraHeaders || {}) },
+        headers: { "Content-Type": "application/json", ...bearer(m.provider.auth), ...(m.provider.extraHeaders || {}) },
         body: JSON.stringify({
           model: m.model, max_output_tokens: SUMMARY_MAX_TOKENS,
           input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],

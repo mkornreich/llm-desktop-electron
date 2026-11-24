@@ -133,6 +133,7 @@ fi
 #     freetoken    -> on-device FreeToken engine (keyless, loopback :1919; managed/autostarted below)
 #     ollama-cloud -> Ollama Cloud (ollama.com) remote hosted models (serves /responses; keyed)
 #     openrouter | cohere | gemini | mistral | groq | nvidia | llm7 -> their OpenAI-compatible endpoints (keyed)
+#     kilo         -> Kilo Code Gateway (api.kilo.ai/api/gateway); its free models need NO key ("keyless")
 #   Keys live in .openai-key; every other per-provider field lives in config.jsonc `providers.<id>`.
 #
 # Only the agent sub-layer is affected either way; the chat window is remote claude.ai.

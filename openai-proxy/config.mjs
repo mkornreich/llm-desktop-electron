@@ -349,6 +349,8 @@ export function servesOpenAiDefaults(url) {
 //   endpoint   OpenAI-compatible /v1  isOpenAI  send OpenAI-only fields (prompt_cache_key/verbosity)?
 //   api        default surface        responses serves /responses? (compaction members must; also true if api="responses")
 //   loopback   keyless on-device (local): matches any loopback host, base rediscovered at launch (LLMD_LOCAL_BASE)
+//   keyless    a REMOTE provider usable with no key (Kilo's free models): always "active"; a key named in
+//              keyNames is still sent when present, but with none the request carries NO Authorization header
 //   match      OPTIONAL regex string overriding the endpoint-host matcher (rarely needed)
 const LOOPBACK_RE = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[?::1\]?)(:|\/|$)/i;
 // Substitute {name} tokens in a provider endpoint with values from the key file. Cloudflare's account id
@@ -403,6 +405,10 @@ export function buildProviders(config = loadConfig(), keys) {
       // honours a top-level {effort:"high"} on its Anthropic endpoint to force a model's reasoning.
       reasoning: (p.reasoning && typeof p.reasoning === "object") ? p.reasoning : null,
       loopback: !!p.loopback,     // keyless on-device server — exposed so callers key off the flag, not the id
+      // A REMOTE provider that serves with NO key (Kilo Code Gateway's free models). Unlike loopback it is not
+      // sent a placeholder bearer — such a gateway 401s on a token it doesn't recognise — so with no key in
+      // keyNames the proxy omits Authorization entirely; a present key (e.g. kiloApiKey) is still sent.
+      keyless: !!p.keyless,
       managed: p.managed || null, // the launcher's autostart block (engine/port/launch/...), or null
       // Curated model allowlist. When non-empty it is the ONLY set of this provider's models offered to
       // the UI — both the Settings pickers (settings/*) and gateway model discovery (GET /v1/models),
@@ -439,15 +445,16 @@ export function providerForBase(url) {
 export function providerKeys(keyfile) {
   return keyfile ?? loadKV(KEY_FILE);
 }
-// Registry providers that have a usable key in .openai-key — the ones to advertise/route.
+// Registry providers that are usable — the ones to advertise/route: those holding a key in .openai-key,
+// plus every `keyless` remote provider, which serves with no key at all.
 export function activeProviders(keyfile) {
   const K = providerKeys(keyfile);
-  return Object.values(PROVIDERS).filter((p) => p.keyNames.some((n) => K[n]));
+  return Object.values(PROVIDERS).filter((p) => p.keyless || p.keyNames.some((n) => K[n]));
 }
 // The default (un-picked-turn) provider after applying the on-device-engine toggle to a starting id.
 // When the default is a managed on-device engine: the ACTIVE engine when the toggle selects one
 // ("freetoken"/"ollama"); when the engine is "off" (run NOTHING on the GPU), the first NON-managed
-// (cloud) provider named in the composite chain that HOLDS a key — so an un-picked turn hits a working
+// (cloud) provider named in the composite chain that HOLDS a key (or is keyless) — so an un-picked turn hits a working
 // cloud upstream instead of the stopped local server. Falls back to the given id when nothing fits (no
 // cloud key -> the local, keyless default still validates). A non-managed default is returned unchanged.
 export function applyEngineToDefault(C, dp, keyfile) {
@@ -750,8 +757,9 @@ export function validate(opts = {}) {
     warnings.push(`OPENAI_CLASSIFIER_SLOW_MS=${v.OPENAI_CLASSIFIER_SLOW_MS} is at or past the CLI's ` +
       `60s fail-closed classifier deadline, so the warning can never fire before the denial`);
   // A loopback OPENAI_BASE_URL is an on-device server (Ollama etc.) that serves the OpenAI API
-  // without a key, so a missing key there is fine — mirrors the proxy's own startup gate.
-  if (!v.OPENAI_API_KEY && !isLocalEndpoint(v.OPENAI_BASE_URL)) errors.push(`no OpenAI API key (checked OPENAI_API_KEY, .openai-model, .openai-key)`);
+  // without a key, and a `keyless` remote provider (Kilo) needs none either, so a missing key there is
+  // fine — mirrors the proxy's own startup gate.
+  if (!v.OPENAI_API_KEY && !isLocalEndpoint(v.OPENAI_BASE_URL) && !providerForBase(v.OPENAI_BASE_URL)?.keyless) errors.push(`no OpenAI API key (checked OPENAI_API_KEY, .openai-model, .openai-key)`);
 
   // Composite members: a member whose provider is unknown, or a remote provider with no key in
   // .openai-key, is skipped at runtime rather than failing the config — warn so it is not a silent drop.

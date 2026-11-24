@@ -333,7 +333,10 @@ function buildProviderSchema(provs) {
       group: `${label} model`, file: `.${id}-model`, provider: id, key: `${U}_MODEL`, path: `providers.${id}.model`,
       type: "text", default: p.model || "", placeholder: p.model || "", suggestions: Array.isArray(p.suggestions) ? p.suggestions : [],
       label: `${label} model`,
-      help: `A tool-capable ${label} model id (agent turns are tool calls end to end). Put your key in .openai-key as ${key0}=. Full list: GET ${p.endpoint || ""}/models with your key.`,
+      help: p.keyless
+        // A keyless remote provider (Kilo) serves its free models anonymously — never tell the user a key is required.
+        ? `A tool-capable ${label} model id (agent turns are tool calls end to end). No key needed for its free models; optionally put ${key0}= in .openai-key to unlock paid ones. Full list: GET ${p.endpoint || ""}/models.`
+        : `A tool-capable ${label} model id (agent turns are tool calls end to end). Put your key in .openai-key as ${key0}=. Full list: GET ${p.endpoint || ""}/models with your key.`,
     });
     out.push({
       group: `${label} model`, file: `.${id}-model`, provider: id, key: `${U}_API`, path: `providers.${id}.api`,
